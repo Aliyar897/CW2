@@ -1,0 +1,5 @@
+outs:
+- md5: 98b5ad8608beca6b9f0246c3135ef1af
+  size: 2889324
+  hash: md5
+  path: train_clean.parquet

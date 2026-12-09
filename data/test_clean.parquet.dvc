@@ -1,0 +1,5 @@
+outs:
+- md5: ad1c63e94d839753b8652a94d0dd881d
+  size: 796151
+  hash: md5
+  path: test_clean.parquet
