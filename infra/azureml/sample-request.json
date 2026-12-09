@@ -1,0 +1,21 @@
+{
+  "records": [
+    {
+      "num_commits": 0.0,
+      "num_committers": 0.0,
+      "num_jobs": 0.0,
+      "hours_since_prev": 0.0,
+      "fail_streak": 0.0,
+      "fail_rate_5": 0.0,
+      "is_pr": 0,
+      "is_master": 1,
+      "first_build": 0,
+      "prev_failed": 0.0,
+      "is_weekend": 0,
+      "hour_sin": 0.0,
+      "hour_cos": 1.0,
+      "lang_java": 1,
+      "lang_ruby": 0
+    }
+  ]
+}

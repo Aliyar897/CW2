@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Generate drift report
+        run: |
+          if [ -f data/train_clean.parquet ] && [ -f data/test_clean.parquet ]; then
+            python -m src.monitor \
+              --reference data/train_clean.parquet \
+              --current data/test_clean.parquet \
+              --target failed_build \
+              --output monitoring/drift_report.json || test $? -eq 2
+          else
+            echo "CW1 parquet files are unavailable; drift report was skipped."
+          fi
+      - name: Build inference image
+        run: docker build --tag cw2-inference:ci .

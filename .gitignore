@@ -1,0 +1,16 @@
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+*.py[cod]
+
+# Local experiment and generated model outputs.
+mlruns/*
+!mlruns/.gitkeep
+models/*
+!models/.gitkeep
+!models/.gitignore
+!models/*.dvc
+
+# Generated monitoring reports.
+monitoring/drift_report.json

@@ -1,0 +1,117 @@
+name: Monitor drift and retrain
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Monitor only or retrain when drift is detected
+        type: choice
+        options:
+          - monitor
+          - retrain
+        default: monitor
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cw2-drift-retraining
+  cancel-in-progress: false
+
+jobs:
+  monitor-and-retrain:
+    runs-on: ubuntu-latest
+    environment: azureml-deployment
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE }}
+      AZURE_STORAGE_ACCOUNT_NAME: ${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
+      AZURE_BLOB_CONTAINER: ${{ vars.AZURE_BLOB_CONTAINER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Configure DVC Azure remote
+        shell: bash
+        run: |
+          test -n "$AZURE_STORAGE_ACCOUNT_NAME"
+          test -n "$AZURE_BLOB_CONTAINER"
+          dvc remote add --force --default cw2-azure "azure://${AZURE_BLOB_CONTAINER}/cw2"
+          dvc remote modify --local cw2-azure account_name "$AZURE_STORAGE_ACCOUNT_NAME"
+
+      - name: Retrieve datasets and current model
+        run: |
+          dvc pull data/train_clean.parquet data/test_clean.parquet models/best_model.joblib models/metadata.json
+
+      - name: Generate and evaluate drift report
+        id: drift
+        shell: bash
+        run: |
+          set +e
+          python -m src.monitor \
+            --reference data/train_clean.parquet \
+            --current data/test_clean.parquet \
+            --target failed_build \
+            --model models/best_model.joblib \
+            --output monitoring/drift_report.json
+          exit_code=$?
+          set -e
+          if [ "$exit_code" -eq 0 ]; then
+            echo "retrain_recommended=false" >> "$GITHUB_OUTPUT"
+          elif [ "$exit_code" -eq 2 ]; then
+            echo "retrain_recommended=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$exit_code"
+          fi
+
+      - name: Upload drift report
+        uses: actions/upload-artifact@v4
+        with:
+          name: cw2-drift-report-${{ github.run_id }}
+          path: monitoring/drift_report.json
+          if-no-files-found: error
+
+      - name: Retrain gated candidate
+        if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
+        run: python -m src.train --train data/train_clean.parquet --target failed_build --iterations 3
+
+      - name: Re-register retrained model and DVC pointers
+        if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
+        run: |
+          dvc add -f models/best_model.joblib models/metadata.json
+          dvc push models/best_model.joblib models/metadata.json
+
+      - name: Commit updated model pointers
+        if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add models/best_model.joblib.dvc models/metadata.json.dvc
+          if ! git diff --cached --quiet; then
+            git diff --cached --stat
+            git commit -m "Retrain CW2 model after drift gate [skip ci]"
+            git push
+          else
+            echo "Model pointers did not change."
+          fi

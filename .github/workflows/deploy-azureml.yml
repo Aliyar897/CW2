@@ -1,0 +1,202 @@
+name: Deploy to Azure Machine Learning
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Deploy the current DVC model or delete the online endpoint
+        type: choice
+        options:
+          - deploy
+          - destroy
+        default: deploy
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cw2-azureml-endpoint
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: azureml-deployment
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE }}
+      AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+      AZURE_ACR_LOGIN_SERVER: ${{ vars.AZURE_ACR_LOGIN_SERVER }}
+      AZURE_STORAGE_ACCOUNT_NAME: ${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
+      AZURE_BLOB_CONTAINER: ${{ vars.AZURE_BLOB_CONTAINER }}
+      AML_ENDPOINT_NAME: cw2-build-failure
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install Azure Machine Learning CLI extension
+        run: az extension add --name ml --upgrade
+
+      - name: Delete endpoint and release online compute
+        if: inputs.operation == 'destroy'
+        run: |
+          az ml online-endpoint delete \
+            --name "$AML_ENDPOINT_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE" \
+            --yes
+
+      - name: Set up Python
+        if: inputs.operation == 'deploy'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install project dependencies and run tests
+        if: inputs.operation == 'deploy'
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q
+
+      - name: Fetch DVC data and registered model files
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          test -n "$AZURE_BLOB_CONTAINER"
+          test -n "$AZURE_STORAGE_ACCOUNT_NAME"
+          dvc remote add --force --default cw2-azure "azure://${AZURE_BLOB_CONTAINER}/cw2"
+          dvc remote modify --local cw2-azure account_name "$AZURE_STORAGE_ACCOUNT_NAME"
+          dvc pull models/best_model.joblib models/metadata.json
+
+      - name: Build and push inference image
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          test -n "$AZURE_ACR_NAME"
+          test -n "$AZURE_ACR_LOGIN_SERVER"
+          az acr login --name "$AZURE_ACR_NAME"
+          IMAGE_URI="${AZURE_ACR_LOGIN_SERVER}/cw2-inference:${GITHUB_SHA}"
+          docker build --tag "$IMAGE_URI" .
+          docker push "$IMAGE_URI"
+          echo "IMAGE_URI=$IMAGE_URI" >> "$GITHUB_ENV"
+
+      - name: Register DVC model in Azure ML
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          MODEL_DIR="$RUNNER_TEMP/cw2-model"
+          mkdir -p "$MODEL_DIR"
+          cp models/best_model.joblib models/metadata.json "$MODEL_DIR/"
+          MODEL_VERSION="$GITHUB_RUN_ID"
+          echo "MODEL_VERSION=$MODEL_VERSION" >> "$GITHUB_ENV"
+          if ! az ml model show \
+            --name cw2-classifier \
+            --version "$MODEL_VERSION" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE" >/dev/null 2>&1; then
+            az ml model create \
+              --name cw2-classifier \
+              --version "$MODEL_VERSION" \
+              --path "$MODEL_DIR" \
+              --type custom_model \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --workspace-name "$AZURE_ML_WORKSPACE"
+          fi
+
+      - name: Create or update managed online endpoint
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          if az ml online-endpoint show \
+            --name "$AML_ENDPOINT_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE" >/dev/null 2>&1; then
+            az ml online-endpoint update \
+              --file infra/azureml/endpoint.yml \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --workspace-name "$AZURE_ML_WORKSPACE"
+          else
+            az ml online-endpoint create \
+              --file infra/azureml/endpoint.yml \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --workspace-name "$AZURE_ML_WORKSPACE"
+          fi
+
+      - name: Deploy model
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          DEPLOYMENT_NAME="d${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
+          echo "DEPLOYMENT_NAME=$DEPLOYMENT_NAME" >> "$GITHUB_ENV"
+          sed \
+            -e "s|__IMAGE_URI__|${IMAGE_URI}|g" \
+            -e "s|__MODEL_VERSION__|${MODEL_VERSION}|g" \
+            -e "s|__DEPLOYMENT_NAME__|${DEPLOYMENT_NAME}|g" \
+            infra/azureml/deployment.yml > "$RUNNER_TEMP/deployment.yml"
+          if az ml online-deployment show \
+            --name "$DEPLOYMENT_NAME" \
+            --endpoint-name "$AML_ENDPOINT_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE" >/dev/null 2>&1; then
+            az ml online-deployment update \
+              --file "$RUNNER_TEMP/deployment.yml" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --workspace-name "$AZURE_ML_WORKSPACE"
+          else
+            az ml online-deployment create \
+              --file "$RUNNER_TEMP/deployment.yml" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --workspace-name "$AZURE_ML_WORKSPACE"
+          fi
+
+      - name: Invoke endpoint with a test example
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          az ml online-endpoint invoke \
+            --name "$AML_ENDPOINT_NAME" \
+            --deployment-name "$DEPLOYMENT_NAME" \
+            --request-file infra/azureml/sample-request.json \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE"
+
+      - name: Route traffic to the validated deployment
+        if: inputs.operation == 'deploy'
+        run: |
+          az ml online-endpoint update \
+            --name "$AML_ENDPOINT_NAME" \
+            --traffic "$DEPLOYMENT_NAME=100" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE"
+
+      - name: Remove superseded deployments
+        if: inputs.operation == 'deploy'
+        shell: bash
+        run: |
+          az ml online-deployment list \
+            --endpoint-name "$AML_ENDPOINT_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE" \
+            --query "[].name" \
+            --output tsv |
+          while IFS= read -r old_deployment; do
+            if [ -n "$old_deployment" ] && [ "$old_deployment" != "$DEPLOYMENT_NAME" ]; then
+              az ml online-deployment delete \
+                --name "$old_deployment" \
+                --endpoint-name "$AML_ENDPOINT_NAME" \
+                --resource-group "$AZURE_RESOURCE_GROUP" \
+                --workspace-name "$AZURE_ML_WORKSPACE" \
+                --yes
+            fi
+          done
