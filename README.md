@@ -43,7 +43,9 @@ local MLflow registry. MLflow uses `sqlite:///mlruns/mlflow.db` by default; set
 MLflow's sklearn artifact uses cloudpickle because the boosted-tree model's
 skops representation requires trusting an unsafe tree predictor type. Load
 models only from a tracking store you control; do not register or load
-untrusted model artifacts.
+untrusted model artifacts. Scikit-learn is pinned to 1.8.0 for training,
+monitoring, and inference because serialized estimators are not compatible
+across arbitrary scikit-learn versions.
 
 ## Evaluate
 
