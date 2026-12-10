@@ -1,0 +1,4 @@
+[core]
+    remote = cw2-azure
+['remote "cw2-azure"']
+    url = azure://cw2-dvc/cw2
