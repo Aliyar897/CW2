@@ -105,11 +105,31 @@ jobs:
         if: inputs.operation == 'retrain' && (steps.drift.outputs.retrain_recommended == 'true' || inputs.force_retrain_for_test)
         run: python -m src.train --train data/train_clean.parquet --target failed_build --iterations 3
 
-      - name: Re-register retrained model and DVC pointers
+      - name: Register retrained model in Azure ML and push DVC pointers
         if: inputs.operation == 'retrain' && (steps.drift.outputs.retrain_recommended == 'true' || inputs.force_retrain_for_test)
+        shell: bash
         run: |
           dvc add -f models/best_model.joblib models/metadata.json
           dvc push models/best_model.joblib.dvc models/metadata.json.dvc
+          az extension add -n ml -y
+          LATEST_VERSION=$(az ml model list \
+            --name cw2-classifier \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE" \
+            --query "[].version" \
+            --output tsv | sort -n | tail -n 1)
+          MODEL_VERSION=$(( ${LATEST_VERSION:-0} + 1 ))
+          MODEL_DIR="$RUNNER_TEMP/cw2-model"
+          mkdir -p "$MODEL_DIR"
+          cp models/best_model.joblib models/metadata.json "$MODEL_DIR/"
+          az ml model create \
+            --name cw2-classifier \
+            --version "$MODEL_VERSION" \
+            --type custom_model \
+            --path "$MODEL_DIR" \
+            --description "Retrained CW2 model from GitHub Actions run ${{ github.run_id }}" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace-name "$AZURE_ML_WORKSPACE"
 
       - name: Commit updated model pointers
         if: inputs.operation == 'retrain' && (steps.drift.outputs.retrain_recommended == 'true' || inputs.force_retrain_for_test)

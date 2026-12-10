@@ -90,10 +90,11 @@ gate before publishing DVC model pointers.
 The **Monitor drift and retrain** GitHub Actions workflow runs monthly or on
 manual dispatch. It retrieves datasets and the current model through DVC,
 generates and uploads `drift_report.json`, and supports `monitor` or `retrain`
-operations. Retraining pushes versioned model artifacts to Azure Blob and commits
-new DVC pointers. The workflow does not automatically change endpoint traffic;
-review the artifact/report and run the Azure ML deployment workflow for approval
-and controlled rollout.
+operations. Retraining pushes versioned model artifacts to Azure Blob, registers
+the model as the next version in the Azure ML workspace, and commits new DVC
+pointers. The workflow does not automatically change endpoint traffic; review
+the artifact/report and run the Azure ML deployment workflow for approval and
+controlled rollout.
 
 The manual input `force_retrain_for_test=true` is a test-only override for
 exercising the retraining and DVC-write steps when the current drift report does
