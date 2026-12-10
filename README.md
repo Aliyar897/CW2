@@ -103,6 +103,20 @@ Use `GET /health` for health checks and `POST /predict` with
 `{"records":[{"feature":"value"}]}` for inference. Every record must include
 the trained model's feature columns.
 
+## Local load test
+
+Install the project requirements (including Locust), start the API in one
+terminal, then run a short headless test in another:
+
+```powershell
+uvicorn src.app:app --host 127.0.0.1 --port 8000
+locust -f locustfile.py --host http://127.0.0.1:8000 --headless -u 20 -r 5 -t 15s
+```
+
+The Locust tasks exercise both health and prediction using the current 15-feature
+contract. Treat request rate and percentile latency as measurements of this
+local machine and one Uvicorn worker, not a production capacity guarantee.
+
 ## Azure Machine Learning deployment
 
 The inference image contains the FastAPI application and pinned runtime
