@@ -151,11 +151,15 @@ And these **secrets** for GitHub Actions OIDC federation to Microsoft Entra ID:
 
 Configure the federated identity credential to trust this repository's GitHub
 environment subject, `repo:<owner>/<repo>:environment:azureml-deployment`.
-Grant the federated identity only the required Azure ML, ACR push, and Blob
-Storage Blob Data Reader permissions. Local users who run `dvc push` need
-Storage Blob Data Contributor permissions. Also grant the Azure ML workspace identity
-`AcrPull` access to the registry so the managed endpoint can retrieve the
-custom image. In GitHub Actions, manually run
+Grant the federated identity the required Azure ML and ACR push permissions.
+The deployment workflow needs Storage Blob Data Reader to retrieve DVC objects.
+The retraining workflow also runs `dvc push`; if it uses this same identity,
+that operation requires Storage Blob Data Contributor on the DVC container.
+Alternatively, give retraining its own identity and restrict Contributor to
+that workflow. Local users who run `dvc push` likewise need Storage Blob Data
+Contributor. Also grant the Azure ML workspace identity `AcrPull` access to the
+registry so the managed endpoint can retrieve the custom image. In GitHub
+Actions, manually run
 **Deploy to Azure Machine Learning** with `operation=deploy`; use
 `operation=destroy` after the demo to delete the endpoint. The workflow builds
 and pushes a commit-tagged image, registers the DVC model in Azure ML, deploys
