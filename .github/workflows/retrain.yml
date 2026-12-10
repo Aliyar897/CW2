@@ -62,7 +62,11 @@ jobs:
 
       - name: Retrieve datasets and current model
         run: |
-          dvc pull data/train_clean.parquet data/test_clean.parquet models/best_model.joblib models/metadata.json
+          dvc pull \
+            data/train_clean.parquet.dvc \
+            data/test_clean.parquet.dvc \
+            models/best_model.joblib.dvc \
+            models/metadata.json.dvc
 
       - name: Generate and evaluate drift report
         id: drift
@@ -100,7 +104,7 @@ jobs:
         if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
         run: |
           dvc add -f models/best_model.joblib models/metadata.json
-          dvc push models/best_model.joblib models/metadata.json
+          dvc push models/best_model.joblib.dvc models/metadata.json.dvc
 
       - name: Commit updated model pointers
         if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'

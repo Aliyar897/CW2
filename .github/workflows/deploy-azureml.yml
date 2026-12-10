@@ -77,7 +77,7 @@ jobs:
           test -n "$AZURE_STORAGE_ACCOUNT_NAME"
           dvc remote add --force --default cw2-azure "azure://${AZURE_BLOB_CONTAINER}/cw2"
           dvc remote modify --local cw2-azure account_name "$AZURE_STORAGE_ACCOUNT_NAME"
-          dvc pull models/best_model.joblib models/metadata.json
+          dvc pull models/best_model.joblib.dvc models/metadata.json.dvc
 
       - name: Build and push inference image
         if: inputs.operation == 'deploy'
