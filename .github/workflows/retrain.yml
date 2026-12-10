@@ -13,6 +13,11 @@ on:
           - retrain
         default: monitor
         required: true
+      force_retrain_for_test:
+        description: Test-only override; bypasses the drift signal but not model validation gates
+        type: boolean
+        default: false
+        required: true
 
 permissions:
   contents: read
@@ -97,17 +102,17 @@ jobs:
           if-no-files-found: error
 
       - name: Retrain gated candidate
-        if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
+        if: inputs.operation == 'retrain' && (steps.drift.outputs.retrain_recommended == 'true' || inputs.force_retrain_for_test)
         run: python -m src.train --train data/train_clean.parquet --target failed_build --iterations 3
 
       - name: Re-register retrained model and DVC pointers
-        if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
+        if: inputs.operation == 'retrain' && (steps.drift.outputs.retrain_recommended == 'true' || inputs.force_retrain_for_test)
         run: |
           dvc add -f models/best_model.joblib models/metadata.json
           dvc push models/best_model.joblib.dvc models/metadata.json.dvc
 
       - name: Commit updated model pointers
-        if: inputs.operation == 'retrain' && steps.drift.outputs.retrain_recommended == 'true'
+        if: inputs.operation == 'retrain' && (steps.drift.outputs.retrain_recommended == 'true' || inputs.force_retrain_for_test)
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"

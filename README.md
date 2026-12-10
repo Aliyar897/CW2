@@ -95,6 +95,12 @@ new DVC pointers. The workflow does not automatically change endpoint traffic;
 review the artifact/report and run the Azure ML deployment workflow for approval
 and controlled rollout.
 
+The manual input `force_retrain_for_test=true` is a test-only override for
+exercising the retraining and DVC-write steps when the current drift report does
+not trigger retraining. It bypasses only the drift trigger; model validation
+gates still apply. It retrains on the existing training parquet, not new
+production data, and should not be used as evidence of production retraining.
+
 ## Serve
 
 ```powershell
