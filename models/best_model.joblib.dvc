@@ -1,5 +1,5 @@
 outs:
-- md5: 9d160bef756c5fce028924beeabc26bd
+- md5: 28042cb86475c1409bd4d58c205f2f6d
   size: 733913
   hash: md5
   path: best_model.joblib
