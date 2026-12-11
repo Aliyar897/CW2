@@ -34,6 +34,7 @@ jobs:
       AZURE_ACR_LOGIN_SERVER: ${{ vars.AZURE_ACR_LOGIN_SERVER }}
       AZURE_STORAGE_ACCOUNT_NAME: ${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
       AZURE_BLOB_CONTAINER: ${{ vars.AZURE_BLOB_CONTAINER }}
+      AZURE_TOKEN_CREDENTIALS: AzureCliCredential
       AML_ENDPOINT_NAME: cw2-build-failure
     steps:
       - uses: actions/checkout@v4

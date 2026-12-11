@@ -162,6 +162,8 @@ Configure the federated identity credential to trust this repository's GitHub
 environment subject, `repo:<owner>/<repo>:environment:azureml-deployment`.
 Grant the federated identity the required Azure ML and ACR push permissions.
 The deployment workflow needs Storage Blob Data Reader to retrieve DVC objects.
+Both workflows set `AZURE_TOKEN_CREDENTIALS=AzureCliCredential` so DVC uses the
+Azure CLI session established by the GitHub OIDC login.
 The retraining workflow also runs `dvc push`; if it uses this same identity,
 that operation requires Storage Blob Data Contributor on the DVC container.
 Alternatively, give retraining its own identity and restrict Contributor to

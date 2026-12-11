@@ -39,6 +39,7 @@ jobs:
       AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE }}
       AZURE_STORAGE_ACCOUNT_NAME: ${{ vars.AZURE_STORAGE_ACCOUNT_NAME }}
       AZURE_BLOB_CONTAINER: ${{ vars.AZURE_BLOB_CONTAINER }}
+      AZURE_TOKEN_CREDENTIALS: AzureCliCredential
     steps:
       - uses: actions/checkout@v4
 
