@@ -1,8 +1,13 @@
+import os
+
 from locust import HttpUser, between, task
 
 
+endpoint_key = os.getenv("AZURE_ML_ENDPOINT_KEY")
+
+
 class PredictionUser(HttpUser):
-    wait_time = between(0.1, 0.5)
+    wait_time = between(1, 2) if endpoint_key else between(0.1, 0.5)
     payload = {
         "records": [
             {
@@ -27,12 +32,16 @@ class PredictionUser(HttpUser):
 
     @task(1)
     def health(self) -> None:
-        self.client.get("/health")
+        if not endpoint_key:
+            self.client.get("/health")
 
     @task(4)
     def predict(self) -> None:
+        headers = {}
+        if endpoint_key:
+            headers["Authorization"] = f"Bearer {endpoint_key}"
         with self.client.post(
-            "/predict", json=self.payload, catch_response=True
+            "/predict", json=self.payload, headers=headers, catch_response=True
         ) as response:
             if response.status_code != 200:
                 response.failure(f"prediction returned HTTP {response.status_code}")

@@ -126,12 +126,33 @@ The Locust tasks exercise both health and prediction using the current 15-featur
 contract. Treat request rate and percentile latency as measurements of this
 local machine and one Uvicorn worker, not a production capacity guarantee.
 
+To make a short, low-load request to the Azure ML endpoint, set its key only in
+the current PowerShell session and use one user:
+
+```powershell
+$secureKey = Read-Host "Azure ML endpoint key" -AsSecureString
+$env:AZURE_ML_ENDPOINT_KEY = (New-Object System.Net.NetworkCredential("", $secureKey)).Password
+try {
+    locust -f locustfile.py --host https://cw2-build-failure.switzerlandnorth.inference.ml.azure.com --headless -u 1 -r 1 -t 10s
+}
+finally {
+    Remove-Item Env:AZURE_ML_ENDPOINT_KEY -ErrorAction SilentlyContinue
+    $secureKey.Dispose()
+}
+```
+
+In Azure mode, Locust sends the key in the `Authorization: Bearer` header,
+skips `/health`, and waits 1–2 seconds between tasks. Keep the test short:
+the demo endpoint uses a small, billable compute instance.
+
 ## Azure Machine Learning deployment
 
 The inference image contains the FastAPI application and pinned runtime
 dependencies. Azure ML mounts the separately versioned model asset at
-`/var/azureml-app/model`; the image itself does not contain model or dataset
-files.
+`/var/azureml-app/model`. The deployment workflow stages the two model files in
+a `cw2-model` directory before registration, so the model files are available
+under `/var/azureml-app/model/cw2-model/`; the image itself does not contain
+model or dataset files.
 
 After training, version the local model artifacts with DVC and push them to the
 configured Azure Blob remote:
@@ -177,15 +198,18 @@ and pushes a commit-tagged image, registers the DVC model in Azure ML, deploys
 the custom container as a new deployment, probes it directly, then routes all
 endpoint traffic to it and deletes superseded deployments.
 
-The deployment uses a single `Standard_DS3_v2` instance, Azure's recommended
-minimum general-purpose SKU for managed online endpoints. Confirm regional
-availability and request sufficient vCPU quota before deploying. Managed online
-endpoints bill for provisioned compute and networking. This deployment is
-**not scale-to-zero**: its instance continues to incur compute charges while it
-exists. Set Azure budget alerts, deploy only for the demo, and run the workflow's
-destroy operation promptly. During rollout, the previous and candidate
-deployment can both be provisioned briefly, so budget for a temporary second
-instance.
+The deployment currently uses one `Standard_DS1_v2` instance because this
+Azure for Students subscription could not obtain quota for the recommended
+`Standard_DS3_v2` in Switzerland North. Azure warns that DS1 is below its
+recommended minimum for a general-purpose online endpoint, so treat this as a
+demo configuration, not a production sizing recommendation. Confirm SKU
+availability and quota before deploying elsewhere. Managed online endpoints
+bill for provisioned compute and networking. This deployment is **not
+scale-to-zero**: its instance continues to incur compute charges while it
+exists. Set Azure budget alerts, deploy only for the demo, and run the
+workflow's destroy operation promptly. During rollout, the previous and
+candidate deployments can both be provisioned briefly, so budget for a
+temporary second instance.
 Deleting the endpoint does not delete the workspace, model versions, ACR image,
 or Blob data; review those separately. Budget alerts notify but do not enforce
 a hard spending cap.
