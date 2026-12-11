@@ -18,5 +18,5 @@ environment:
 environment_variables:
   MODEL_PATH: /var/azureml-app/model/best_model.joblib
   MODEL_METADATA_PATH: /var/azureml-app/model/metadata.json
-instance_type: Standard_DS3_v2
+instance_type: Standard_DS1_v2
 instance_count: 1
