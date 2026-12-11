@@ -175,14 +175,16 @@ and pushes a commit-tagged image, registers the DVC model in Azure ML, deploys
 the custom container as a new deployment, probes it directly, then routes all
 endpoint traffic to it and deletes superseded deployments.
 
-The deployment uses a single `Standard_DS1_v2` instance as a small CPU
-starting point; confirm regional availability, quota, and memory with your
-subscription before deploying. Managed online endpoints bill for provisioned
-compute and networking. This deployment is **not scale-to-zero**: its instance
-continues to incur compute charges while it exists. Set Azure budget alerts,
-deploy only for the demo, and run the workflow's destroy operation promptly.
-During rollout, the previous and candidate deployment can both be provisioned
-briefly, so budget for a temporary second instance.
+The deployment uses a single `Standard_DS3_v2` instance, Azure's recommended
+minimum general-purpose SKU for managed online endpoints; confirm regional
+availability and quota with your subscription before deploying. This is a
+larger, more expensive instance than `Standard_DS1_v2`. Managed online endpoints
+bill for provisioned compute and networking. This deployment is **not
+scale-to-zero**: its instance continues to incur compute charges while it
+exists. Set Azure budget alerts, deploy only for the demo, and run the workflow's
+destroy operation promptly. During rollout, the previous and candidate
+deployment can both be provisioned briefly, so budget for a temporary second
+instance.
 Deleting the endpoint does not delete the workspace, model versions, ACR image,
 or Blob data; review those separately. Budget alerts notify but do not enforce
 a hard spending cap.
